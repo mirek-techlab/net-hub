@@ -471,3 +471,358 @@ IDX.push(
   { t: 'Decode peerremote hex to IP', p: 'f5/logs/tcpdump', k: 'peerremote peerlocal hex ip decode 0000ffff', v: 'last 8 hex digits = IPv4' },
   { t: 'TCP seq ack win window scale', p: 'f5/logs/tcpdump', k: 'seq ack win wscale window scaling mss cksum incorrect offload', v: 'win × 2^wscale = real window' },
 );
+
+
+// Anonymised HTTPS change runbook and SSL/TLS reference.
+(function(){ const sub= TREE.find(t=>t.id==='f5').subs.find(s=>s.id==="ltm"); if(!sub.pages.some(p=>p.id==="https-runbook")) sub.pages.push({id:"https-runbook",label:"HTTPS provisioning & renewal runbook"}); })();
+defCmds("f5/ltm/https-runbook",[
+  {
+    "cmd": "list auth partition Apps",
+    "d": "Default route domain",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s0",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "list ltm node one-line",
+    "d": "Find existing nodes by address",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s0",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "list ltm virtual app_https_vs all-properties",
+    "d": "Reference VS",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s0",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "list ltm profile client-ssl app-client-ssl cert-key-chain",
+    "d": "Record rollback values",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s0",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "save sys ucs pre_https_change",
+    "d": "Local pre-change backup",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s0",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "create ltm monitor https preview_monitor defaults-from /Common/https interval 5 timeout 16 send \"GET /health.htm HTTP/1.1\\r\\nHost: preview.example.com\\r\\nConnection: close\\r\\n\\r\\n\" recv RUNNING",
+    "d": "Example monitor; verify actual URI, SNI and expected response",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s1",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "create ltm pool preview_pool load-balancing-mode least-connections-node monitor preview_monitor members add { node-a:443 node-b:443 }",
+    "d": "Reuse existing nodes",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s1",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "show ltm pool preview_pool members",
+    "d": "Both members UP",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s1",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "create ltm virtual preview_https_vs destination 192.0.2.25%10:443 mask 255.255.255.255 ip-protocol tcp pool preview_pool profiles replace-all-with { /Common/f5-tcp-lan { context all } /Apps/http-default { context all } /Apps/backend-ssl { context serverside } /Apps/app-client-ssl { context clientside } } persist replace-all-with { /Apps/cookie-default { default yes } } fallback-persistence /Apps/source-default source-address-translation { type automap } vlans-enabled vlans add { /Apps/client-vlan }",
+    "d": "Example VS; dependencies must exist",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s2",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "show ltm virtual preview_https_vs",
+    "d": "Runtime status",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s2",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "list ltm virtual preview_https_vs all-properties",
+    "d": "Verify config, virtual address and traffic group",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s2",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "list sys file ssl-cert /Apps/app_new",
+    "d": "SAN, expiry, fingerprint, is-bundle",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s3",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "modify ltm profile client-ssl app-client-ssl cert-key-chain modify { app_rsa_0 { cert /Apps/app_new key /Apps/app_new } }",
+    "d": "Update existing entry; example syntax",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s3",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "list ltm profile client-ssl app-client-ssl cert-key-chain",
+    "d": "Verify references",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s3",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "rdexec 10 curl -v --cacert \"$ROOT_CA\" --resolve preview.example.com:443:192.0.2.25 https://preview.example.com/health.htm",
+    "d": "Preferred root-only trust test",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "rdexec 10 curl -v --cacert \"$CERT\" --resolve preview.example.com:443:192.0.2.25 https://preview.example.com/health.htm",
+    "d": "Case-tested supplied bundle validation",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "rdexec 10 curl -v --cacert \"$CERT\" --resolve app.example.com:443:192.0.2.21 https://app.example.com/health.htm",
+    "d": "Existing VS regression",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "rdexec 10 curl -sS --cacert \"$CERT\" --resolve preview.example.com:443:192.0.2.25 -o /dev/null -w '%{http_code}\\n' https://preview.example.com/",
+    "d": "Application root; repeat for existing VIP",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "list cm device-group all-properties",
+    "d": "Check auto-sync and save-on-auto-sync",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "show cm sync-status",
+    "d": "Verify sync",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "save sys config",
+    "d": "Run on each peer as required",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "save sys ucs post_https_change",
+    "d": "Local post-change archive",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "modify ltm profile client-ssl app-client-ssl cert-key-chain modify { app_rsa_0 { cert /Apps/app_old key /Apps/app_old } }",
+    "d": "Example only if cert/key were the only changed fields",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s6",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "delete ltm virtual preview_https_vs",
+    "d": "Remove new VS",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s6",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "delete ltm pool preview_pool",
+    "d": "After dependency check",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s6",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "delete ltm monitor https preview_monitor",
+    "d": "Only if unused",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s6",
+    "lang": "tmsh"
+  }
+]);
+RENDERERS["f5/ltm/https-runbook"]=()=> '<div class="ph"><div class="pt">'+esc("F5 HTTPS provisioning & certificate renewal")+'</div><div class="ps">'+esc("Anonymised operational case: extend an existing HTTPS service with a new VIP and SANs. Templates, not a paste-all script.")+'</div></div><div class="content">'+[{"title":"Pre-change","body":"Confirm approved VIP, route domain, node names, monitor URI/Host/response, VLAN, traffic group, SNAT, persistence and DNS. Inventory every VS and inherited profile using the shared Client SSL profile. Capture old cert-key-chain and retain old cert/key; protect UCS archives as sensitive.","grp":"s0"},{"title":"Provision monitor and pool","body":"Examples use documentation addresses and fictional object names. Run TMSH in /Apps. Verify the monitor on both backends. Existing node names are references, not IP literals: adding %RD to a name may cause an implicit duplicate node. IP addresses without %RD use the partition default RD where applicable.","grp":"s1"},{"title":"Create VS","body":"The original attempt failed with missing clientside TCP profile although the TCP object existed. Explicit contexts plus replace-all-with resolved it; which change alone fixed it was not isolated. Verify existing profile types and reference VS. The following structure worked in the case; adapt names and policies.","grp":"s2"},{"title":"Certificate update","body":"Import approved PFX or cert/key through authorised workflow. Inspect SAN, validity, key pairing, issuer and chain. Shared profile affects both old and new endpoints. A targeted modify preserves other fields; replace-all-with replaces all entries, including any RSA/ECDSA alternatives. Keep chain only if compatible with new issuer. A bundle in cert can already contain intermediates; chain none does not alone prove missing intermediates. Verify actual wire presentation.","grp":"s3"},{"title":"Validation","body":"See SSL/TLS & PKI reference for CA handling. From bash use rdexec where needed. Define CERT as the approved public certificate bundle path and ROOT_CA as an independently obtained trusted root PEM. Test both VIPs without -k. --resolve bypasses DNS but retains hostname, Host and SNI. Test real client DNS/trust separately. HTTP 200 on health URI and application root is not full functional acceptance.","grp":"s4"},{"title":"HA and closure","body":"In Sync is not Saved. With auto-sync enabled and save-on-auto-sync false, save locally on each peer after sync. UCS is device-local, not replicated. Confirm both endpoints, pool status, sync, saved config and customer acceptance. In the case both health checks returned HTTP 200 RUNNING and both application roots returned 200; DNS was bypassed and independent client trust not tested.","grp":"s5"},{"title":"Rollback","body":"Restore exact captured cert-key-chain settings, including chain and additional entries. Regression-test original endpoint. Remove new VS, then pool and monitor only if approved and unused. Do not delete shared nodes, profiles or old certificates. Synchronize and save restored config.","grp":"s6"}].map(s=>'<h2>'+esc(s.title)+'</h2><p>'+esc(s.body)+'</p>'+cmdBlock("f5/ltm/https-runbook",s.grp)).join('')+'<h2>Related pages &amp; references</h2><p><a href="#f5/ltm/https-runbook">HTTPS runbook</a> · <a href="#f5/logs/tls-pki">SSL/TLS &amp; PKI reference</a> · <a href="https://clouddocs.f5.com/cli/tmsh-reference/latest/modules/ltm/ltm_profile_client-ssl.html">F5 Client SSL</a> · <a href="https://techdocs.f5.com/en-us/bigip-14-1-0/big-ip-device-service-clustering-administration-14-1-0/managing-configuration-synchronization.html">F5 sync</a> · <a href="https://www.rfc-editor.org/rfc/rfc9525">RFC 9525</a> · <a href="https://www.rfc-editor.org/rfc/rfc5280">RFC 5280</a> · <a href="https://www.rfc-editor.org/rfc/rfc8446">RFC 8446</a> · <a href="https://docs.openssl.org/1.1.1/man1/s_client/">OpenSSL</a> · <a href="https://curl.se/docs/manpage.html">curl</a></p></div>';
+IDX.push({t:"F5 HTTPS provisioning & certificate renewal",p:"f5/ltm/https-runbook",k:"TLS SSL PKI SAN SNI certificate trust chain error 19 hostname mismatch route domain HA",v:"Anonymised operational case: extend an existing HTTPS service with a new VIP and SANs. Templates, not a paste-all script."});
+(function(){ const sub= TREE.find(t=>t.id==='f5').subs.find(s=>s.id==="logs"); if(!sub.pages.some(p=>p.id==="tls-pki")) sub.pages.push({id:"tls-pki",label:"SSL/TLS & PKI reference"}); })();
+defCmds("f5/logs/tls-pki",[
+  {
+    "cmd": "openssl pkcs12 -in approved.pfx -cacerts -nokeys -out ca-public.pem",
+    "d": "Extract CA certificates only; interactive password; authorised local host",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "openssl pkcs12 -in approved.pfx -clcerts -nokeys -out leaf-public.pem",
+    "d": "Extract leaf only; no private key",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "openssl x509 -in leaf-public.pem -noout -subject -issuer -dates -fingerprint -sha256",
+    "d": "Identity and fingerprint",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "openssl x509 -in leaf-public.pem -noout -text",
+    "d": "Inspect SAN, EKU, key usage",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "openssl verify -CAfile trusted-root.pem -untrusted intermediate.pem leaf-public.pem",
+    "d": "Offline path validation against independent trust anchor",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s4",
+    "lang": "bash"
+  },
+  {
+    "cmd": "list sys file ssl-cert /Apps/app_new",
+    "d": "TMSH metadata",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "tmsh"
+  },
+  {
+    "cmd": "find /config/filestore/files_d/Apps_d/certificate_d/ -name '*app_new*'",
+    "d": "Bash: locate certificate file",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "bash"
+  },
+  {
+    "cmd": "openssl crl2pkcs7 -nocrl -certfile \"$CERT\" | openssl pkcs7 -print_certs -noout",
+    "d": "Enumerate bundle certificate subjects and issuers",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "bash"
+  },
+  {
+    "cmd": "openssl x509 -in \"$CERT\" -noout -fingerprint -sha256",
+    "d": "Compare leaf fingerprint to object",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "bash"
+  },
+  {
+    "cmd": "rdexec 10 openssl s_client -connect 192.0.2.25:443 -servername preview.example.com -showcerts </dev/null",
+    "d": "Observe presented chain; not a full verification",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "bash"
+  },
+  {
+    "cmd": "rdexec 10 openssl s_client -connect 192.0.2.25:443 -servername preview.example.com -CAfile trusted-root.pem -verify_return_error -verify_hostname preview.example.com </dev/null",
+    "d": "Strict check if installed OpenSSL supports verify_hostname",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "bash"
+  },
+  {
+    "cmd": "rdexec 10 curl -v --cacert trusted-root.pem --resolve preview.example.com:443:192.0.2.25 https://preview.example.com/health.htm",
+    "d": "TLS trust + hostname + HTTP; no -k",
+    "tags": [
+      "f5"
+    ],
+    "grp": "s5",
+    "lang": "bash"
+  }
+]);
+RENDERERS["f5/logs/tls-pki"]=()=> '<div class="ph"><div class="pt">'+esc("SSL/TLS & PKI — theory and troubleshooting")+'</div><div class="ps">'+esc("A network engineer's reference for certificate identity, trust, handshake, F5 full proxy and practical diagnostics.")+'</div></div><div class="content">'+[{"title":"TLS architecture","body":"TLS provides confidentiality, integrity and peer authentication when correctly validated. On a full-proxy BIG-IP, client → Client SSL → BIG-IP → Server SSL → backend comprises two independent TLS sessions. The Client SSL certificate identifies the service to clients; Server SSL policy determines backend authentication and encryption. Re-encryption is not pass-through. Health monitors are separate clients; UP does not prove browser trust.","grp":"s0"},{"title":"Handshake and cryptography","body":"TLS 1.2 ECDHE-RSA-AES128-GCM-SHA256: ECDHE establishes ephemeral shared secret, RSA authenticates the server signature, AES-GCM encrypts/authenticates records; SHA256 participates in the suite PRF. A 4096-bit RSA certificate is not a 4096-bit symmetric cipher. TLS 1.3 separates authentication/key exchange from cipher suite names and removes legacy RSA key transport. Typical full handshake: ClientHello (versions, cipher suites, SNI, ALPN, key shares in TLS 1.3), ServerHello (negotiation), certificate and proof of key possession, Finished messages, encrypted application data. Resumption can omit certificate exchange. mTLS additionally requires client certificate authentication when configured.","grp":"s1"},{"title":"PKI and identity","body":"A leaf X.509 certificate contains public key, subject, SAN, validity, issuer, serial, signature, key usage and extensions. The private key proves possession; never disclose it. CSR contains public key and requested identity, signed by the key holder; CA issues the certificate and may alter requested SANs. DNS SAN is the service identity; CN is a subject label, not a modern fallback when SAN exists. SNI is the hostname offered before HTTP; HTTP Host selects an application after TLS. A matching SAN can coexist with a different CN. Wildcards generally match one leftmost DNS label, not multiple labels or bare domain. IP identity requires IP SAN. EKU serverAuth/clientAuth constrains usage; CA Basic Constraints and keyCertSign govern CA role.","grp":"s2"},{"title":"Chain vs trust","body":"Leaf → intermediate CA → root CA. Each issuer signs the subordinate certificate. Clients build a path to a locally trusted anchor; receiving a self-signed root does not make it trusted. Servers normally send leaf and required intermediates, not root. A complete presented chain is not proof of trust, hostname match, validity or revocation status. CRL/OCSP are revocation mechanisms; not every client checks them by default. Use independently approved root for strong validation; using the entire customer bundle as CAfile proves validation relative to that supplied material, not independent trust or that every intermediate was sent by the server.","grp":"s3"},{"title":"File formats and safe handling","body":"PEM is base64 text with BEGIN/END markers; DER is binary ASN.1. .crt/.cer extensions do not guarantee encoding. PKCS#12 (.pfx/.p12) can contain private key, leaf and CA certs, usually password protected. PKCS#7 can carry certificates without private keys. Do not put keys, PFX, passwords, TLS master secrets, session cookies, real customer identifiers or UCS archives into public repositories or ticket excerpts. Never export private keys for routine validation; compare public-key digests locally if authorised. Prefer secure PKI workflow and retain rollback material.","grp":"s4"},{"title":"F5 certificate objects and wire inspection","body":"sys file ssl-cert lists metadata, including is-bundle and SAN. source-path may refer to a temporary import directory. cache-path may not be exposed in a given CLI release; locate the public certificate file read-only, select exact object/revision and verify fingerprint. Do not edit filestore. Set CERT to the exact returned public file path. In the case a customer PFX imported as a bundle presented leaf, intermediate and root despite chain none.","grp":"s5"},{"title":"Troubleshooting decision tree","body":"DNS failure/gethostbyname or curl 6: no TLS test occurred; use --resolve for isolation. TCP refusal/timeout: check RD, VLAN, routing, firewall, VIP state. TLS handshake alert: inspect versions, cipher compatibility, SNI, cert/key, mTLS and client/server leg separately. OpenSSL error 19: untrusted self-signed certificate in chain; does not mean hostname mismatch. Error 20/21: issuer/path building problem; check missing intermediate or trust store. Error 10: expired cert; error 9: not yet valid. curl 60: certificate validation failure (trust, expiry or hostname); read exact message. curl 77: CAfile unreadable/missing/invalid; local issue. s_client -servername sets SNI only, not hostname checking; it may continue after verification error unless -verify_return_error. HTTP 400 after raw s_client often means malformed/missing HTTP request, not TLS failure. Use curl GET; -k is diagnostic only and disables trust/hostname checks. HTTP 200 plus expected body is stronger than port open, but not full app validation.","grp":"s6"},{"title":"References","body":"F5 Client SSL TMSH reference; F5 configuration synchronization; RFC 5280 (PKIX), RFC 9525 (service identity), RFC 8446 (TLS 1.3); OpenSSL s_client and curl man pages. Check installed versions for options.","grp":"s7"}].map(s=>'<h2>'+esc(s.title)+'</h2><p>'+esc(s.body)+'</p>'+cmdBlock("f5/logs/tls-pki",s.grp)).join('')+'<h2>Related pages &amp; references</h2><p><a href="#f5/ltm/https-runbook">HTTPS runbook</a> · <a href="#f5/logs/tls-pki">SSL/TLS &amp; PKI reference</a> · <a href="https://clouddocs.f5.com/cli/tmsh-reference/latest/modules/ltm/ltm_profile_client-ssl.html">F5 Client SSL</a> · <a href="https://techdocs.f5.com/en-us/bigip-14-1-0/big-ip-device-service-clustering-administration-14-1-0/managing-configuration-synchronization.html">F5 sync</a> · <a href="https://www.rfc-editor.org/rfc/rfc9525">RFC 9525</a> · <a href="https://www.rfc-editor.org/rfc/rfc5280">RFC 5280</a> · <a href="https://www.rfc-editor.org/rfc/rfc8446">RFC 8446</a> · <a href="https://docs.openssl.org/1.1.1/man1/s_client/">OpenSSL</a> · <a href="https://curl.se/docs/manpage.html">curl</a></p></div>';
+IDX.push({t:"SSL/TLS & PKI — theory and troubleshooting",p:"f5/logs/tls-pki",k:"TLS SSL PKI SAN SNI certificate trust chain error 19 hostname mismatch route domain HA",v:"A network engineer's reference for certificate identity, trust, handshake, F5 full proxy and practical diagnostics."});
